@@ -25,13 +25,8 @@ def get_conversations(bm: BrowserManager) -> dict:
     if not login_result["success"]:
         return {"success": False, "conversations": [], "message": login_result["message"]}
 
-    page = bm.get_page()
-
-    # 导航到 IM 页面
-    im_url = f"{XIANYU_HOME_URL}/im"
-    _log(f"导航到 IM 页面获取对话列表: {im_url}")
-    page.goto(im_url, wait_until="domcontentloaded", timeout=30000)
-    time.sleep(3)
+    page = bm.open_im()
+    time.sleep(1)
 
     # 从左侧对话列表提取信息
     conversations = page.evaluate("""() => {
@@ -169,12 +164,9 @@ def get_conversation_detail(
     if not login_result["success"]:
         return {"success": False, "messages": [], "message": login_result["message"]}
 
-    page = bm.get_page()
-    im_url = f"{XIANYU_HOME_URL}/im?itemId={item_id}&peerUserId={seller_id}"
-
     _log(f"获取对话详情: item={item_id}, seller={seller_id}")
-    page.goto(im_url, wait_until="domcontentloaded", timeout=30000)
-    time.sleep(3)
+    page = bm.open_im(item_id, seller_id)
+    time.sleep(1)
 
     # 提取聊天消息
     messages = page.evaluate("""() => {

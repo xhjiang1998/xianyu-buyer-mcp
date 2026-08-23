@@ -112,36 +112,37 @@ def _is_logged_in(page) -> bool:
 
 # ── 登录入口 ──────────────────────────────────────────────────────
 
+def _on_goofish(page) -> bool:
+    url = (page.url or "").lower()
+    return "goofish.com" in url and "login" not in url
+
+
 def ensure_logged_in(bm: BrowserManager) -> dict:
     """
     确保用户已登录闲鱼。
 
-    流程：
-    1. 尝试加载已保存的 cookies
-    2. 导航到闲鱼首页，检查登录状态
-    3. 如未登录，触发扫码流程
-
-    Returns:
-        dict: {success: bool, message: str}
+    已在闲鱼站内则不再回首页刷新，避免打断 IM 对话。
     """
     page = bm.get_page()
 
-    # 尝试加载 cookies
-    _load_cookies(bm)
+    if _on_goofish(page) and _is_logged_in(page):
+        return {"success": True, "message": "已登录闲鱼"}
 
-    # 导航到首页检查状态
-    try:
-        page.goto(XIANYU_HOME_URL, wait_until="domcontentloaded", timeout=30000)
-        time.sleep(2)
-    except Exception as e:
-        _log(f"导航到首页失败: {e}", "warn")
+    if not getattr(bm, "_cookies_loaded", False):
+        _load_cookies(bm)
+        bm._cookies_loaded = True
+
+    if not _on_goofish(page):
+        try:
+            page.goto(f"{XIANYU_HOME_URL}/im", wait_until="domcontentloaded", timeout=30000)
+            time.sleep(2)
+        except Exception as e:
+            _log(f"导航到 IM 失败: {e}", "warn")
 
     if _is_logged_in(page):
-        # 已登录，刷新 cookies
         _save_cookies(bm)
         return {"success": True, "message": "已登录闲鱼"}
 
-    # 未登录，触发扫码
     return _do_qrcode_login(bm)
 
 
@@ -193,13 +194,16 @@ def check_login_status(bm: BrowserManager) -> dict:
         dict: {logged_in: bool, message: str}
     """
     page = bm.get_page()
-    _load_cookies(bm)
+    if not getattr(bm, "_cookies_loaded", False):
+        _load_cookies(bm)
+        bm._cookies_loaded = True
 
-    try:
-        page.goto(XIANYU_HOME_URL, wait_until="domcontentloaded", timeout=30000)
-        time.sleep(2)
-    except Exception:
-        pass
+    if not _on_goofish(page):
+        try:
+            page.goto(f"{XIANYU_HOME_URL}/im", wait_until="domcontentloaded", timeout=30000)
+            time.sleep(2)
+        except Exception:
+            pass
 
     logged_in = _is_logged_in(page)
 

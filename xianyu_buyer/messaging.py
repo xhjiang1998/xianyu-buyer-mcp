@@ -2,11 +2,13 @@
 IM 消息发送（单发 + 批量）。
 
 - 导航到 IM 对话页面发送消息
-- 频率控制：每条消息间隔 2 秒
+- 频率控制：每条消息间隔 5 秒
 - 发送验证：检查 snapshot 中是否出现"刚刚"
 """
 
+import json
 import time
+from pathlib import Path
 from typing import List
 
 from .browser import BrowserManager, XIANYU_HOME_URL, _log
@@ -26,29 +28,64 @@ def _send_single_message(page, item_id: str, seller_id: str, message: str) -> di
     Returns:
         dict: {success: bool, message: str}
     """
-    im_url = f"{XIANYU_HOME_URL}/im?itemId={item_id}&peerUserId={seller_id}"
-
     try:
-        page.goto(im_url, wait_until="domcontentloaded", timeout=30000)
-        time.sleep(3)
+        current = page.url or ""
+        already_open = item_id in current and seller_id in current
+        if not already_open:
+            page.goto(
+                f"{XIANYU_HOME_URL}/im?itemId={item_id}&peerUserId={seller_id}",
+                wait_until="domcontentloaded",
+                timeout=30000,
+            )
+            time.sleep(3)
 
-        # 查找输入框（关键词 "请输入"）
-        textarea = None
-        for sel in [
+        selectors = [
             'textarea[placeholder*="请输入"]',
             'textarea[placeholder*="输入"]',
+            'input[placeholder*="请输入"]',
+            'input[placeholder*="输入"]',
             '[contenteditable="true"]',
             'textarea',
-        ]:
-            try:
-                el = page.locator(sel).first
-                if el.is_visible(timeout=3000):
-                    textarea = el
-                    break
-            except Exception:
-                continue
+            '[class*="chat-input"] textarea',
+            '[class*="im-input"] textarea',
+            '[class*="editor"]',
+        ]
+
+        textarea = None
+        scopes = [page] + list(page.frames)
+        for scope in scopes:
+            for sel in selectors:
+                try:
+                    el = scope.locator(sel).first
+                    if el.is_visible(timeout=2000):
+                        textarea = el
+                        break
+                except Exception:
+                    continue
+            if textarea:
+                break
 
         if not textarea:
+            try:
+                debug = page.evaluate("""() => ({
+                    url: location.href,
+                    title: document.title,
+                    text: (document.body && document.body.innerText || '').slice(0, 800),
+                    inputs: Array.from(document.querySelectorAll('textarea, input, [contenteditable]')).map(el => ({
+                        tag: el.tagName,
+                        type: el.getAttribute('type'),
+                        placeholder: el.getAttribute('placeholder'),
+                        cls: el.className && el.className.toString().slice(0, 80),
+                        visible: !!(el.offsetWidth || el.offsetHeight)
+                    })),
+                    frames: window.frames.length
+                })""")
+                Path("/tmp/xianyu-im-debug.json").write_text(
+                    json.dumps(debug, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+            except Exception as e:
+                _log(f"写入 IM 调试信息失败: {e}", "warn")
             return {"success": False, "message": f"未找到输入框 (item={item_id})"}
 
         # 点击输入框获取焦点
@@ -153,9 +190,9 @@ def batch_send_inquiry(
             results.append({"itemId": item_id, "success": False, "error": r["message"]})
             failed += 1
 
-        # 频率控制：每条间隔 2 秒（最后一条不等待）
+        # 频率控制：每条间隔 5 秒（最后一条不等待），降低风控风险
         if i < len(items) - 1:
-            time.sleep(2)
+            time.sleep(5)
 
     _log(f"批量发送完成: 成功 {sent}, 失败 {failed}")
     return {

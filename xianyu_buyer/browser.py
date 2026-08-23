@@ -8,6 +8,7 @@ Playwright 浏览器生命周期管理。
 """
 
 import os
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -92,9 +93,11 @@ class BrowserManager:
             "--disable-dev-shm-usage",
             "--disable-infobars",
             "--disable-extensions",
-            "--window-position=200,50",
-            "--window-size=1100,860",
+            "--window-position=80,40",
+            "--window-size=1200,900",
         ]
+        if not HEADLESS:
+            launch_args.append("--start-maximized")
 
         launch_kwargs: dict = {
             "headless": HEADLESS,
@@ -125,16 +128,55 @@ class BrowserManager:
         if HAS_STEALTH:
             stealth_sync(self._page)
 
+        if not HEADLESS:
+            try:
+                self._page.bring_to_front()
+            except Exception:
+                pass
+            if os.uname().sysname == "Darwin":
+                os.system(
+                    "osascript -e 'tell application \"System Events\" to set frontmost of "
+                    "(first process whose name contains \"Chrome\" or name contains \"Chromium\") to true' "
+                    ">/dev/null 2>&1"
+                )
+
         _log(f"浏览器启动完成 (headless={HEADLESS})")
 
     # ── 获取页面 ──────────────────────────────────────────────
+
+    def open_im(self, item_id: str = "", seller_id: str = "") -> Page:
+        """停留在 IM：已在目标对话则不刷新；否则只改 IM 地址，不回首页。"""
+        page = self.get_page()
+        if item_id and seller_id:
+            target = f"{XIANYU_HOME_URL}/im?itemId={item_id}&peerUserId={seller_id}"
+        else:
+            target = f"{XIANYU_HOME_URL}/im"
+
+        current = page.url or ""
+        if item_id and seller_id and item_id in current and seller_id in current:
+            return page
+        if not item_id and "/im" in current and "itemId=" not in current:
+            return page
+
+        _log(f"打开 IM: {target}")
+        page.goto(target, wait_until="domcontentloaded", timeout=30000)
+        time.sleep(2)
+        return page
 
     def get_page(self) -> Page:
         """获取当前 Page，自动确保浏览器已启动。"""
         self._ensure_browser()
         assert self._page is not None
-        if not self._browser.is_connected():
-            _log("浏览器连接断开，正在重启...", "warn")
+        assert self._browser is not None
+
+        page_closed = False
+        try:
+            page_closed = self._page.is_closed()
+        except Exception:
+            page_closed = True
+
+        if not self._browser.is_connected() or page_closed:
+            _log("浏览器/页面不可用，正在重启...", "warn")
             self.close()
             self._ensure_browser()
         return self._page
