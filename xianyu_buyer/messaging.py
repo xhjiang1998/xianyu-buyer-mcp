@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import List
 
-from .browser import BrowserManager, XIANYU_HOME_URL, _log
+from .browser import BrowserManager, XIANYU_HOME_URL, _log, is_im_conversation
 from .auth import ensure_logged_in
 
 
@@ -29,9 +29,7 @@ def _send_single_message(page, item_id: str, seller_id: str, message: str) -> di
         dict: {success: bool, message: str}
     """
     try:
-        current = page.url or ""
-        already_open = item_id in current and seller_id in current
-        if not already_open:
+        if not is_im_conversation(page.url or "", item_id, seller_id):
             page.goto(
                 f"{XIANYU_HOME_URL}/im?itemId={item_id}&peerUserId={seller_id}",
                 wait_until="domcontentloaded",

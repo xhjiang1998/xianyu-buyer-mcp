@@ -11,6 +11,7 @@ import os
 import time
 from pathlib import Path
 from typing import Optional
+from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv
 
@@ -66,6 +67,19 @@ def _log(msg: str, level: str = "info") -> None:
     print(f"[{ts}] [{prefix}] {msg}")
 
 
+def is_im_conversation(url: str, item_id: str = "", seller_id: str = "") -> bool:
+    """当前 URL 是否已是目标 IM：有 ID 则精确匹配参数，否则要求在 IM 列表页。"""
+    parsed = urlparse(url or "")
+    if "/im" not in parsed.path:
+        return False
+    qs = parse_qs(parsed.query)
+    current_item = (qs.get("itemId") or [""])[0]
+    current_peer = (qs.get("peerUserId") or [""])[0]
+    if item_id and seller_id:
+        return current_item == str(item_id) and current_peer == str(seller_id)
+    return not item_id and not current_item
+
+
 # ── BrowserManager ────────────────────────────────────────────────
 
 class BrowserManager:
@@ -76,6 +90,7 @@ class BrowserManager:
         self._browser: Optional[Browser] = None
         self._context: Optional[BrowserContext] = None
         self._page: Optional[Page] = None
+        self._cookies_loaded = False
 
     # ── 启动 ──────────────────────────────────────────────────
 
@@ -140,6 +155,10 @@ class BrowserManager:
                     ">/dev/null 2>&1"
                 )
 
+        from .auth import _load_cookies
+        _load_cookies(self)
+        self._cookies_loaded = True
+
         _log(f"浏览器启动完成 (headless={HEADLESS})")
 
     # ── 获取页面 ──────────────────────────────────────────────
@@ -152,10 +171,7 @@ class BrowserManager:
         else:
             target = f"{XIANYU_HOME_URL}/im"
 
-        current = page.url or ""
-        if item_id and seller_id and item_id in current and seller_id in current:
-            return page
-        if not item_id and "/im" in current and "itemId=" not in current:
+        if is_im_conversation(page.url or "", item_id, seller_id):
             return page
 
         _log(f"打开 IM: {target}")
@@ -206,6 +222,7 @@ class BrowserManager:
         self._context = None
         self._page = None
         self._playwright = None
+        self._cookies_loaded = False
         _log("浏览器已关闭")
 
     def __del__(self) -> None:
